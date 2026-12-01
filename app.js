@@ -310,8 +310,8 @@
     reveal: document.querySelector("#reveal-screen"),
     finish: document.querySelector("#finish-screen")
   };
-  const movingCard = document.querySelector("#moving-card");
-  const movingImage = document.querySelector("#moving-image");
+  // 動く枠は、絵が変わるたびに新しく作り直す
+  let movingCard = document.querySelector("#moving-card");
   const motionMessage = document.querySelector("#motion-message");
   const actions = document.querySelector("#staff-actions");
   const status = document.querySelector("#staff-status");
@@ -455,7 +455,6 @@
     setActions([]);
     const token = animationToken;
     const duration = Number(difficulty.value);
-    const cardWidth = () => movingCard.getBoundingClientRect().width;
     const cards = currentCards();
 
     function play(index) {
@@ -466,31 +465,46 @@
       }
 
       const card = cards[order[index] - 1];
-      movingCard.style.transition = "none";
-      // 位置（left）ではなく transform で動かす（描画装置が使えて、なめらかになりやすい）
-      const place = (x) => { movingCard.style.transform = `translate3d(${x}px, -50%, 0)`; };
-      const start = direction === "right" ? window.innerWidth : -cardWidth();
-      const destination = direction === "right" ? -cardWidth() : window.innerWidth;
-      place(start);
-      movingImage.src = card.src;
-      movingImage.alt = "";
+      // 前の枠は画面から取り除く。同じ枠を使い回すと、前の絵が一瞬見えることがあるため
+      movingCard.remove();
 
-      // 絵の準備ができてから動かし始める
-      const ready = movingImage.decode ? movingImage.decode().catch(() => {}) : Promise.resolve();
+      const nextCard = document.createElement("div");
+      nextCard.id = "moving-card";
+      nextCard.className = "moving-card";
+      const image = document.createElement("img");
+      image.id = "moving-image";
+      image.alt = "";
+      image.src = card.src;
+      nextCard.appendChild(image);
+      movingCard = nextCard;
+
+      // 絵の準備ができてから、画面の外に置いて動かし始める
+      const ready = image.decode ? image.decode().catch(() => {}) : Promise.resolve();
       ready.then(() => {
         if (token !== animationToken) return;
-        void movingCard.offsetWidth;
-        movingCard.style.transition = `transform ${duration}ms linear`;
-        place(destination);
+        screens.motion.appendChild(nextCard);
+        // 位置（left）ではなく transform で動かす（描画装置が使えて、なめらかになりやすい）
+        const place = (x) => { nextCard.style.transform = `translate3d(${x}px, -50%, 0)`; };
+        const width = nextCard.getBoundingClientRect().width;
+        const start = direction === "right" ? window.innerWidth : -width;
+        const destination = direction === "right" ? -width : window.innerWidth;
+        place(start);
 
-        later(() => {
+        // 開始位置が画面に反映されるのを待ってから動かす
+        window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
           if (token !== animationToken) return;
-          if (index === order.length - 1) {
-            showAnswer();
-            return;
-          }
-          later(() => play(index + 1), gapMs);
-        }, duration);
+          nextCard.style.transition = `transform ${duration}ms linear`;
+          place(destination);
+
+          later(() => {
+            if (token !== animationToken) return;
+            if (index === order.length - 1) {
+              showAnswer();
+              return;
+            }
+            later(() => play(index + 1), gapMs);
+          }, duration);
+        }));
       });
     }
 

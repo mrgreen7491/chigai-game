@@ -292,9 +292,10 @@
   const finalQuestionIndex = hasDirectStart ? initialQuestionIndex : questions.length - 1;
 
   const currentQuestion = () => questions[questionIndex];
+  const cardSrc = (index, card) => `images/parts/set${String(index + 1).padStart(2, "0")}/${card.file}`;
   const currentCards = () => currentQuestion().cards.map((card) => ({
     ...card,
-    src: `images/parts/set${String(questionIndex + 1).padStart(2, "0")}/${card.file}`
+    src: cardSrc(questionIndex, card)
   }));
   const currentOrder = () => (attempt === 0 || still)
     ? currentQuestion().firstPassOrder
@@ -367,7 +368,20 @@
     ));
   }
 
+  // 絵を先に読み込んでおく（動き出してから読み込むと、カクつくため）
+  const preloaded = new Map();
+  function preloadCards(index) {
+    questions[index].cards.forEach((card) => {
+      const src = cardSrc(index, card);
+      if (preloaded.has(src)) return;
+      const image = new Image();
+      image.src = src;
+      preloaded.set(src, image);
+    });
+  }
+
   function updateQuestionHeader(index) {
+    preloadCards(index);
     const fullWidthNumbers = ["０", "１", "２", "３", "４", "５", "６", "７", "８", "９", "１０", "１１", "１２", "１３", "１４", "１５"];
     questionCount.textContent = `だい${fullWidthNumbers[index + 1]}もん`;
     welcomeTitle.innerHTML = questions[index].intro;
@@ -452,27 +466,32 @@
       }
 
       const card = cards[order[index] - 1];
+      movingCard.style.transition = "none";
+      // 位置（left）ではなく transform で動かす（描画装置が使えて、なめらかになりやすい）
+      const place = (x) => { movingCard.style.transform = `translate3d(${x}px, -50%, 0)`; };
+      const start = direction === "right" ? window.innerWidth : -cardWidth();
+      const destination = direction === "right" ? -cardWidth() : window.innerWidth;
+      place(start);
       movingImage.src = card.src;
       movingImage.alt = "";
-      movingCard.style.transition = "none";
-      movingCard.style.left = direction === "right"
-        ? `${window.innerWidth}px`
-        : `${-cardWidth()}px`;
-      void movingCard.offsetWidth;
-      const destination = direction === "right"
-        ? -cardWidth()
-        : window.innerWidth;
-      movingCard.style.transition = `left ${duration}ms linear`;
-      movingCard.style.left = `${destination}px`;
 
-      later(() => {
+      // 絵の準備ができてから動かし始める
+      const ready = movingImage.decode ? movingImage.decode().catch(() => {}) : Promise.resolve();
+      ready.then(() => {
         if (token !== animationToken) return;
-        if (index === order.length - 1) {
-          showAnswer();
-          return;
-        }
-        later(() => play(index + 1), gapMs);
-      }, duration);
+        void movingCard.offsetWidth;
+        movingCard.style.transition = `transform ${duration}ms linear`;
+        place(destination);
+
+        later(() => {
+          if (token !== animationToken) return;
+          if (index === order.length - 1) {
+            showAnswer();
+            return;
+          }
+          later(() => play(index + 1), gapMs);
+        }, duration);
+      });
     }
 
     play(0);
